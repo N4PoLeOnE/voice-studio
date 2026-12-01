@@ -14,11 +14,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --package-lock=false --ignore-scripts vite@6.4.6 lamejs@1.2.1
+      - run: npm install --no-save --package-lock=false --ignore-scripts vite@6.4.6 lamejs@1.2.1 playwright@1.58.2
       - run: npm run build:vite
       - run: npm test
       - run: node --test tests/encoder.optional.mjs
-      - run: node tests/browser.mjs "$(command -v google-chrome)"
+      - run: npx --no-install playwright install --with-deps --only-shell chromium
+      - run: node tests/browser.mjs --playwright
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
