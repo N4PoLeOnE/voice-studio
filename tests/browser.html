@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="it"><meta charset="utf-8"><title>Voice Studio · collaudo</title>
+<button id="start" hidden>Avvia collaudo</button><pre id="report" role="status"></pre><iframe id="app" src="/voice-studio/" allow="microphone"></iframe>
+<script type="module">
+const steps = [];
+const pass = message => steps.push('OK · ' + message);
+const assert = (condition,description) => { if (!condition) throw Error(description); };
+const sleep = ms => new Promise(resolve => setTimeout(resolve,ms));
+async function wait(check, description, ms = 10000) {
+  const until = performance.now() + ms;
+  while (performance.now() < until) {
+    const value = check();
+    if (value) return value;
+    await sleep(40);
+  }
+  throw Error('Attesa scaduta: ' + description);
+}
+let frame = document.querySelector('#app');
+let win = () => frame.contentWindow;
+let doc = () => frame.contentDocument;
+const el = id => doc()?.getElementById(id);
+const change = (control,value) => {
+  control.value = value;
+  control.dispatchEvent(new Event('change'));
+};
+const downloads = [];
+function captureDownloads() {
+  win().HTMLAnchorElement.prototype.click = function() {
+    downloads.push({href:this.href,name:this.download});
+  };
+}
+function importFile(id,file) {
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  el(id).files = transfer.files;
+  el(id).dispatchEvent(new Event('change'));
+}
+function tone() {
+  const samples = 44100;
+  const bytes = new ArrayBuffer(44 + samples * 2);
+  const view = new DataView(bytes);
+  const signed = (at,value) => view.setInt16(at,value,true);
+  const unsigned = (at,value) => view.setUint32(at,value,true);
+  for (const [at,text] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']]) {
+    [...text].forEach((letter,i) => view.setUint8(at+i,letter.charCodeAt(0)));
+  }
+  unsigned(4,bytes.byteLength-8); unsigned(16,16); signed(20,1); signed(22,1);
+  unsigned(24,44100); unsigned(28,88200); signed(32,2); signed(34,16);
+  unsigned(40,samples*2);
+  for (let i = 0; i < samples; i++) signed(44+2*i,Math.round(6000*Math.sin(i * 2*Math.PI*440/44100)));
+  return new File([bytes],'tono sintetico.wav',{type:'audio/wav'});
+}
+async function download(id) {
+  const before = downloads.length;
+  el(id).click();
+  const data = await wait(() => downloads[before],'download '+id);
+  return {...data, blob:await fetch(data.href).then(response => response.blob())};
+}
+let outcome;
+if (location.port === '4174') {
+  const button = document.querySelector('#start');
+  button.hidden = false;
+  await new Promise(resolve => {
+    button.onclick = async () => {
+      button.disabled = true;
+      const signalContext = new AudioContext();
+      await signalContext.resume();
+      const tone = signalContext.createOscillator();
+      const destination = signalContext.createMediaStreamDestination();
+      tone.connect(destination);
+      tone.start();
+      win().navigator.mediaDevices.getUserMedia = async () => destination.stream;
+      resolve();
+    };
+  });
+}
+try {
+  await wait(() => el('status')?.textContent.includes('aperto'),'inizializzazione');
+  assert(!el('player').children.length,'player inizializzato senza gesto');
+  assert(!win().performance.getEntriesByType('resource').some(entry => new URL(entry.name).origin !== location.origin),
+    'richiesta esterna senza attivazione');
+  change(el('title'),'Sessione sintetica');
+  await wait(() => el('status').textContent.includes('Modifiche salvate'),'nome salvato');
+  captureDownloads();
+  importFile('audio',tone());
+  await wait(() => doc().querySelectorAll('article.track').length === 1,'importazione WAV');
+  const controls = doc().querySelector('article.track');
+  change(controls.querySelector('[data-field=offset]'),.2);
+  change(controls.querySelector('[data-field=pan]'),-.35);
+  change(controls.querySelector('[data-field=low]'),4);
+  change(controls.querySelector('[data-field=mid]'),-2);
+  change(controls.querySelector('[data-field=high]'),3);
+  change(controls.querySelector('[data-field=echo]'),.25);
+  change(controls.querySelector('[data-field=verb]'),.35);
+  change(controls.querySelector('[data-field=comp]'),.4);
+  await wait(() => Number(el('seek').max) > 3,'durata del mix con effetti');
+  el('play').click();
+  await wait(() => el('clock').value !== '00:00.0','trasporto in riproduzione');
+  el('stop').click();
+  assert(el('clock').value === '00:00.0','trasporto fermo');
+  pass('Importazione e decodifica WAV, trasporto, forma d’onda e controlli effetti');
+  el('record').click();
+  await wait(() => el('status').textContent.includes('Registrazione in corso'),'microfono simulato');
+  await sleep(650);
+  el('record').click();
+  await wait(() => doc().querySelectorAll('article.track').length === 2,'traccia captata');
+  const voice = doc().querySelectorAll('article.track')[1];
+  assert(voice.querySelector('.track-kind').textContent === 'VOCE','tipo della traccia registrata');
+  pass('Registrazione Web Audio con ingresso sintetico e nuova traccia vocale');
+  el('format').value = 'wav';
+  el('scope').value = 'voice';
+  const single = await download('export');
+  el('scope').value = 'mix';
+  const mix = await download('export');
+  assert(await mix.blob.slice(0,4).text() === 'RIFF' && mix.blob.size > single.blob.size,'render differenti');
+  const audio = new AudioContext();
+  const decoded = await audio.decodeAudioData(await mix.blob.arrayBuffer());
+  assert(decoded.duration > 3 && decoded.numberOfChannels === 2,'mix decodificabile');
+  assert(decoded.getChannelData(0).some(sample => Math.abs(sample) > .02),'mix contiene audio');
+  pass('Rendering offline, codifica in worker e download WAV mix e sola voce');
+  if ([...el('format').options].some(option => option.value === 'mp3')) {
+    el('format').value = 'mp3';
+    const mp3 = await download('export');
+    const decodedMp3 = await audio.decodeAudioData(await mp3.blob.arrayBuffer());
+    assert(decodedMp3.duration > 3 && mp3.name.endsWith('.mp3'),'MP3 decodificabile');
+    pass('Codifica MP3 nel worker, download e decodifica');
+  }
+  await audio.close();
+  const saved = await download('backup');
+  assert(await saved.blob.slice(0,2).text() === 'PK','backup ZIP');
+  importFile('zip',new File([saved.blob],'sintetico.zip',{type:'application/zip'}));
+  await wait(() => el('status').textContent.includes('Backup importato'),'ripristino');
+  assert(el('projects').querySelectorAll('button').length === 2,'backup ripristinato come copia');
+  assert(doc().querySelector('[data-field=pan]').value === '-0.35','parametri ripristinati');
+  pass('Backup ZIP, ripristino come copia e conservazione dei parametri');
+  await wait(() => win().navigator.serviceWorker.controller,'attivazione Service Worker');
+  const registration = await win().navigator.serviceWorker.ready;
+  assert(new URL(registration.scope).pathname === '/voice-studio/','scope della sottocartella');
+  await fetch('/offline',{cache:'no-store'});
+  const check = await fetch('/voice-studio/non-cached-probe',{cache:'no-store'});
+  assert(check.status === 503,'server di prova offline');
+  const old = doc();
+  win().location.reload();
+  await wait(() => doc() !== old && el('status')?.textContent.includes('aperto'),'ricarica offline');
+  assert(el('projects').querySelectorAll('button').length === 2,'IndexedDB dopo ricarica');
+  assert(doc().querySelectorAll('article.track').length === 2,'tracce disponibili offline');
+  captureDownloads();
+  el('format').value = 'wav';
+  const offlineMix = await download('export');
+  assert(offlineMix.blob.size > 44,'esportazione offline');
+  pass('Scope /voice-studio/, ricarica offline da cache, IndexedDB ed esportazione offline');
+  outcome = {ok:true,steps};
+} catch (error) { outcome = {ok:false,steps,error:error.stack}; }
+document.querySelector('#report').textContent = [...outcome.steps, outcome.ok ? 'Collaudo riuscito' : outcome.error].join('\n');
+await fetch('/result',{method:'POST',body:JSON.stringify(outcome)});
+</script>
+</html>
