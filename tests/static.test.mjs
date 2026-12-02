@@ -51,6 +51,8 @@ test('Service Worker: usa lo scope della sottocartella, ignora traffico esterno 
   assert.ok(files.every(url => url.startsWith(scope)));
   assert.ok(files.includes(scope+'capture.js'));
   assert.ok(files.includes(scope+'encode.js'));
+  assert.ok(files.includes(scope+'pitch-worker.js'));
+  assert.ok(files.includes(scope+'pitch-dsp.js'));
   assert.ok(files.includes(scope+'wav.js'));
   if (JSON.parse(await source('capabilities.json')).mp3) assert.ok(files.includes(scope+'lame.min.js'));
   assert.deepEqual(await call('fetch',{request:{method:'GET',mode:'navigate',url:scope}}),{url:scope+'index.html'});

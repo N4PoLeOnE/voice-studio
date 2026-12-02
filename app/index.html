@@ -39,6 +39,13 @@
           <button id="play" class="primary">▶ Riproduci</button><button id="stop">■ Ferma</button>
           <button id="record" class="record">● Registra voce</button><output id="clock">00:00.0</output>
         </div>
+        <div class="microphone">
+          <label for="microphone">Microfono</label>
+          <select id="microphone"><option value="">Predefinito del sistema</option></select>
+          <button id="microphone-test" type="button">Testa microfono</button>
+          <label class="count-in"><input id="count-in" type="checkbox"> Conto alla rovescia (3 s)</label>
+          <meter id="microphone-level" min="0" max="1" value="0" aria-label="Livello del microfono" hidden></meter>
+        </div>
         <div class="seek"><label for="seek">Posizione</label><input id="seek" type="range" min="0" max="0" step="0.01" value="0"></div>
         <div id="tracks"></div>
       </section>
@@ -72,6 +79,21 @@
         <label>Inizio (s) <input data-field="offset" type="number" step="0.01"><output hidden></output></label>
         <label>Tipo <select data-field="kind"><option value="base">Base</option><option value="voice">Voce</option></select></label>
       </div>
+      <details class="effects pitch-controls"><summary>Intonazione</summary>
+        <div class="track-settings" data-pitch-kind="base">
+          <label>Trasposizione (semitoni) <input data-field="transpose" type="number" min="-12" max="12" step="1"></label>
+          <button data-action="octave" type="button">−1 ottava</button>
+        </div>
+        <div class="track-settings" data-pitch-kind="voice" hidden>
+          <label>Auto-Tune (%) <input data-field="tuneAmount" type="range" min="0" max="100" step="1"><output></output></label>
+          <label>Scala <select data-field="tuneScale"><option value="chromatic">Cromatica</option><option value="major">Maggiore</option><option value="minor">Minore</option></select></label>
+          <label data-tune-root hidden>Tonica <select data-field="tuneRoot">
+            <option value="0">Do</option><option value="1">Do♯</option><option value="2">Re</option><option value="3">Mi♭</option>
+            <option value="4">Mi</option><option value="5">Fa</option><option value="6">Fa♯</option><option value="7">Sol</option>
+            <option value="8">La♭</option><option value="9">La</option><option value="10">Si♭</option><option value="11">Si</option>
+          </select></label>
+        </div>
+      </details>
       <details class="effects"><summary>Effetti e taglio</summary>
         <div class="track-settings">
           <label>Bassi <input data-field="low" type="range" min="-18" max="18" step="1"><output></output></label>

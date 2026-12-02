@@ -1,24 +1,31 @@
-import { bounds, clamp, clip, clock, makeProject, makeTrack } from './model.js';
+import { bounds, clamp, clip, clock, makeProject, makeTrack, pitchFields, pitchSettings } from './model.js';
 import { deleteProject, listProjects, saveProject } from './storage.js';
 import { duration, peaks, renderMix, schedule } from './audio.js';
-import { beginCapture } from './record.js';
+import { beginCapture, listMicrophones, testMicrophone } from './record.js';
+import { processPitch } from './pitch-client.js';
 import { backup, restore } from './zip.js';
 import { videoId } from './karaoke-id.js';
 
 const $ = id => document.getElementById(id);
 const buffers = new Map();
+const pitched = new Map();
 const waveforms = new Map();
 const rows = new Map();
 let projects = [], current, context, position = 0, playback, recording, busy = true;
 let player, karaokeTime = 0, karaokePlaying = false, pendingUpdate;
 let writes = Promise.resolve();
 let unsaved = false;
+let countdown;
 
 function status(message, error = false) {
   $('status').textContent = message;
   $('status').classList.toggle('error',error);
 }
 function report(error) {
+  if (error?.name === 'OverconstrainedError' && error.constraint === 'deviceId') {
+    status('Il microfono selezionato non è disponibile. Scegline un altro.',true);
+    return;
+  }
   const readable = ['QuotaExceededError','NotAllowedError','NotFoundError','NotReadableError','EncodingError','NotSupportedError'];
   const messages = ['Spazio di archiviazione insufficiente.','Permesso per il microfono negato.',
     'Microfono non disponibile.','Microfono occupato o non accessibile.',
@@ -29,8 +36,9 @@ function report(error) {
 function actions() {
   const locked = !current || busy || !!recording;
   for (const id of ['new','backup','restore','remove','import','play','export','title','seek','update']) $(id).disabled = locked;
+  for (const id of ['microphone','microphone-test','count-in']) $(id).disabled = locked;
   $('new').disabled = $('restore').disabled = busy || !!recording;
-  $('stop').disabled = !playback && !recording && position === 0;
+  $('stop').disabled = !playback && !recording && !countdown && position === 0;
   $('play').disabled ||= !current?.tracks.length;
   $('export').disabled ||= !current?.tracks.length;
   $('record').disabled = busy || !current;
@@ -60,6 +68,59 @@ async function run(operation, options = {}) {
   finally { busy = false; actions(); }
 }
 function getContext() { return context ||= new AudioContext(); }
+function showMicrophones(devices) {
+  const select = $('microphone');
+  const selected = select.value;
+  const options = devices.map((device,index) => new Option(device.label || 'Microfono '+(index+1),device.deviceId));
+  if (selected && !options.some(option => option.value === selected)) {
+    options.push(new Option('Microfono non disponibile',selected));
+  }
+  select.replaceChildren(new Option('Predefinito del sistema',''),...options);
+  select.value = selected;
+}
+function refreshMicrophones() { return listMicrophones().then(showMicrophones,() => {}); }
+function waitSecond(signal) {
+  return new Promise((resolve,reject) => {
+    const timer = setTimeout(() => { signal.removeEventListener('abort',cancel); resolve(); },1000);
+    function cancel() { clearTimeout(timer); reject(signal.reason); }
+    signal.addEventListener('abort',cancel,{once:true});
+  });
+}
+async function countIn() {
+  const controller = new AbortController();
+  countdown = controller;
+  actions();
+  try {
+    for (let second = 3; second > 0; second--) {
+      controller.signal.throwIfAborted();
+      status('Registrazione tra '+second+'…');
+      await waitSecond(controller.signal);
+    }
+  } finally { countdown = undefined; actions(); }
+}
+function activePitch(track) {
+  const settings = pitchSettings(track);
+  if (track.kind === 'base') return settings.transpose ? {transpose:settings.transpose} : null;
+  const { tuneAmount, tuneRoot, tuneScale } = settings;
+  return tuneAmount ? {tuneAmount,tuneRoot,tuneScale} : null;
+}
+async function preparePitch(track) {
+  const original = buffers.get(track.id);
+  const options = activePitch(track);
+  if (!original || !options) { pitched.delete(track.id); return; }
+  const key = JSON.stringify(options);
+  if (pitched.get(track.id)?.key === key) return;
+  const buffer = await processPitch(getContext(),original,options);
+  pitched.set(track.id,{key,buffer});
+}
+async function prepareMixPitch() {
+  for (const track of current.tracks) await preparePitch(track);
+}
+function mixBuffers() {
+  const mix = new Map(buffers);
+  for (const [id,{buffer}] of pitched) mix.set(id,buffer);
+  return mix;
+}
 async function decode(blob) {
   try { return await getContext().decodeAudioData(await blob.arrayBuffer()); }
   catch { throw Error('Audio illeggibile o formato non supportato dal browser.'); }
@@ -92,7 +153,7 @@ function startAt(from) {
   const end = duration(current.tracks,buffers);
   if (!end || from >= end) return;
   const when = context.currentTime + 0.025;
-  playback = { when, from, dispose:schedule(context,current.tracks,buffers,from,when) };
+  playback = { when, from, dispose:schedule(context,current.tracks,mixBuffers(),from,when) };
 }
 function tick() {
   if (!current) return;
@@ -172,12 +233,37 @@ function addRow(track) {
   const playhead = document.createElement('span');
   playhead.className = 'playhead';
   lane.append(canvas,playhead);
-  function showKind() {
+  function showPitch() {
     const label = row.querySelector('.track-kind');
     label.textContent = track.kind === 'voice' ? 'VOCE' : 'BASE';
     label.dataset.kind = track.kind;
+    for (const group of row.querySelectorAll('[data-pitch-kind]')) group.hidden = group.dataset.pitchKind !== track.kind;
+    row.querySelector('[data-tune-root]').hidden = track.tuneScale === 'chromatic';
+    for (const key of [...pitchFields,'kind']) {
+      const field = row.querySelector('[data-field='+key+']');
+      field.value = track[key];
+      if (field.type === 'range') field.nextElementSibling.value = track[key];
+    }
   }
-  showKind();
+  Object.assign(track,pitchSettings(track));
+  showPitch();
+  function changePitch(key,value) {
+    return run(async () => {
+      const next = {...track,[key]:value};
+      Object.assign(next,pitchSettings(next));
+      try {
+        if (JSON.stringify(activePitch(next)) !== JSON.stringify(activePitch(track))) {
+          status('Elaborazione intonazione in corso…');
+          await preparePitch(next);
+        }
+        track[key] = next[key];
+        refreshMix();
+        await persist();
+        status('Modifiche salvate su questo dispositivo.');
+      } finally { showPitch(); }
+    });
+  }
+  row.querySelector('[data-action=octave]').onclick = () => changePitch('transpose',-12);
   for (const field of row.querySelectorAll('[data-field]')) {
     const key = field.dataset.field;
     field.value = track[key] ?? '';
@@ -187,8 +273,12 @@ function addRow(track) {
     if (output) output.value = track[key];
     field.oninput = () => { if (output) output.value = field.value; };
     field.onchange = () => {
+      if (key === 'kind' || pitchFields.includes(key)) {
+        const value = ['kind','tuneScale'].includes(key) ? field.value : Number(field.value);
+        void changePitch(key,value);
+        return;
+      }
       if (key === 'name') track.name = field.value.trim() || 'Traccia';
-      else if (key === 'kind') { track.kind = field.value; showKind(); }
       else if (key === 'trimEnd' && field.value === '') track[key] = null;
       else if (Number.isFinite(field.valueAsNumber)) track[key] = clamp(field.valueAsNumber,...bounds[key]);
       field.value = track[key] ?? '';
@@ -204,7 +294,7 @@ function addRow(track) {
       if (action === 'delete') {
         if (!confirm('Rimuovere questa traccia dal progetto?')) return;
         current.tracks = current.tracks.filter(item => item.id !== track.id);
-        buffers.delete(track.id); waveforms.delete(track.id); rows.delete(track.id); row.remove();
+        buffers.delete(track.id); pitched.delete(track.id); waveforms.delete(track.id); rows.delete(track.id); row.remove();
         showEmpty();
       } else {
         track[action] = !track[action];
@@ -227,7 +317,7 @@ async function openProject(project) {
   endPlayback(true);
   current = project;
   $('title').value = current.name;
-  buffers.clear(); waveforms.clear(); rows.clear();
+  buffers.clear(); pitched.clear(); waveforms.clear(); rows.clear();
   $('tracks').replaceChildren();
   showProjects();
   let unreadable = 0;
@@ -320,12 +410,14 @@ $('zip').onchange = () => {
 $('play').onclick = () => run(async () => {
   const ctx = getContext();
   await ctx.resume();
+  await prepareMixPitch();
   endPlayback();
   if (position >= duration(current.tracks,buffers)) position = 0;
   startAt(position);
 });
 $('stop').onclick = () => {
-  if (recording) void finishRecording();
+  if (countdown) countdown.abort();
+  else if (recording) void finishRecording();
   else { endPlayback(true); actions(); }
 };
 $('seek').oninput = () => {
@@ -354,19 +446,48 @@ async function finishRecording() {
 $('record').onclick = () => recording ? finishRecording() : run(async () => {
   const ctx = getContext();
   await ctx.resume();
+  await prepareMixPitch();
   status('In attesa del microfono…');
-  const finish = await beginCapture(ctx,finishRecording);
+  let finish;
+  try {
+    finish = await beginCapture(ctx,finishRecording,$('microphone').value,$('count-in').checked ? countIn : undefined);
+  } catch (error) {
+    if (error?.name !== 'AbortError') throw error;
+    status('Registrazione annullata.');
+    return;
+  }
   const from = karaokePlaying ? karaokeTime : getPosition();
   endPlayback();
   position = from;
   recording = {finish, at:from, started:ctx.currentTime};
   if (!karaokePlaying) startAt(from);
   status('Registrazione in corso.');
+  void refreshMicrophones();
 });
+$('microphone-test').onclick = () => run(async () => {
+  const meter = $('microphone-level');
+  meter.value = 0;
+  meter.hidden = false;
+  status('Parla per verificare il segnale del microfono.');
+  const level = rms => Math.max(0,1 + 20 * Math.log10(rms) / 60);
+  try {
+    const {loudest,microphones} = await testMicrophone(getContext(),$('microphone').value,rms => { meter.value = level(rms); });
+    if (microphones) showMicrophones(microphones);
+    meter.value = level(loudest);
+    const heard = loudest >= .008;
+    status(heard ? 'Segnale del microfono rilevato.' : 'Nessun segnale rilevato. Controlla il microfono selezionato.',!heard);
+  } catch (error) {
+    meter.hidden = true;
+    throw error;
+  }
+});
+void refreshMicrophones();
+navigator.mediaDevices?.addEventListener('devicechange',refreshMicrophones);
 $('export').onclick = () => run(async () => {
   const format = $('format').value;
   status('Rendering e codifica in corso…');
-  const buffer = await renderMix(current.tracks,buffers,$('scope').value === 'voice');
+  await prepareMixPitch();
+  const buffer = await renderMix(current.tracks,mixBuffers(),$('scope').value === 'voice');
   const channels = Array.from({length:buffer.numberOfChannels},(_,index) => buffer.getChannelData(index).slice());
   const worker = format === 'mp3' ? new Worker('./mp3-worker.js') : new Worker('./encode.js',{type:'module'});
   try {

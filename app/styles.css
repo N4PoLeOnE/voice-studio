@@ -38,6 +38,11 @@ main{width:min(1200px,calc(100% - 32px));margin:28px auto;display:grid;grid-temp
 #clock,.track-length{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
 #clock{margin-left:auto;font-size:1.1rem}
 .seek{font-size:.8rem;color:var(--muted);margin:0 0 12px}
+.microphone{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.microphone select{max-width:min(100%,340px)}
+.microphone meter{width:120px;height:20px}
+.count-in{display:inline-flex;align-items:center;gap:4px}
+.pitch-controls button{align-self:end;justify-self:start}
 #tracks{display:grid;gap:12px}
 #empty{border:1px dashed var(--line);border-radius:8px;text-align:center;padding:22px 10px}
 .track{border:1px solid var(--line);border-radius:9px;padding:10px;background:#1f212d;min-width:0}

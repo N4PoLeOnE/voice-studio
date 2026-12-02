@@ -99,13 +99,25 @@ try {
   el('stop').click();
   assert(el('clock').value === '00:00.0','trasporto fermo');
   pass('Importazione e decodifica WAV, trasporto, forma d’onda e controlli effetti');
+  controls.querySelector('[data-action=octave]').click();
+  await wait(() => controls.querySelector('[data-field=transpose]').value === '-12' && !el('play').disabled,
+    'trasposizione della base di un’ottava');
+  el('microphone-test').click();
+  await wait(() => !el('microphone-level').hidden && Number(el('microphone-level').value) > 0,'indicatore microfono');
+  await wait(() => el('status').textContent.includes('Segnale del microfono rilevato'),'esito prova microfono');
+  assert(doc().querySelectorAll('article.track').length === 1,'la prova microfono non crea una traccia');
+  pass('Trasposizione di un’ottava e prova del microfono senza salvataggio');
+  el('count-in').checked = true;
   el('record').click();
+  await wait(() => el('status').textContent.includes('Registrazione tra'),'conto alla rovescia');
   await wait(() => el('status').textContent.includes('Registrazione in corso'),'microfono simulato');
   await sleep(650);
   el('record').click();
   await wait(() => doc().querySelectorAll('article.track').length === 2,'traccia captata');
   const voice = doc().querySelectorAll('article.track')[1];
   assert(voice.querySelector('.track-kind').textContent === 'VOCE','tipo della traccia registrata');
+  change(voice.querySelector('[data-field=tuneAmount]'),60);
+  await wait(() => !el('export').disabled && voice.querySelector('[data-field=tuneAmount]').value === '60','correzione vocale');
   pass('Registrazione Web Audio con ingresso sintetico e nuova traccia vocale');
   el('format').value = 'wav';
   el('scope').value = 'voice';
@@ -132,6 +144,8 @@ try {
   await wait(() => el('status').textContent.includes('Backup importato'),'ripristino');
   assert(el('projects').querySelectorAll('button').length === 2,'backup ripristinato come copia');
   assert(doc().querySelector('[data-field=pan]').value === '-0.35','parametri ripristinati');
+  assert(doc().querySelector('[data-field=transpose]').value === '-12','trasposizione ripristinata');
+  assert(doc().querySelectorAll('article.track')[1].querySelector('[data-field=tuneAmount]').value === '60','intonazione ripristinata');
   pass('Backup ZIP, ripristino come copia e conservazione dei parametri');
   await wait(() => win().navigator.serviceWorker.controller,'attivazione Service Worker');
   const registration = await win().navigator.serviceWorker.ready;

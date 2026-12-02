@@ -3,9 +3,21 @@ export const settings = { gain: 1, pan: 0, offset: 0, trimStart: 0, trimEnd: nul
 export const bounds = { gain:[0,2], pan:[-1,1], offset:[-Infinity,Infinity], trimStart:[0,Infinity],
   trimEnd:[0,Infinity], low:[-18,18], mid:[-18,18], high:[-18,18], echo:[0,1], verb:[0,1], comp:[0,1] };
 export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const pitchDefaults = { transpose: 0, tuneAmount: 0, tuneRoot: 0, tuneScale: 'chromatic' };
+export const pitchFields = Object.keys(pitchDefaults);
+export function pitchSettings(track) {
+  const integer = (key, min, max) => Number.isFinite(track[key])
+    ? clamp(Math.round(track[key]), min, max) : pitchDefaults[key];
+  return {
+    transpose: integer('transpose', -12, 12),
+    tuneAmount: integer('tuneAmount', 0, 100),
+    tuneRoot: integer('tuneRoot', 0, 11),
+    tuneScale: ['major','minor'].includes(track.tuneScale) ? track.tuneScale : 'chromatic',
+  };
+}
 export const makeProject = (name = 'Nuovo progetto') => ({ id: crypto.randomUUID(), name, updated: Date.now(), tracks: [] });
 export const makeTrack = (name, kind, audio, offset = 0) => ({
-  ...settings, id: crypto.randomUUID(), name, kind, audio, offset,
+  ...settings, ...pitchDefaults, id: crypto.randomUUID(), name, kind, audio, offset,
 });
 export function clip(track, duration, from = 0) {
   const start = clamp(track.trimStart, 0, duration);
@@ -26,6 +38,7 @@ export function cleanTrack(raw, audio) {
   }
   track.mute = raw.mute === true;
   track.solo = raw.solo === true;
+  Object.assign(track,pitchSettings(raw));
   return track;
 }
 export const clock = seconds => {

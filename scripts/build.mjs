@@ -17,7 +17,8 @@ if (vite) {
   await mkdir(dist, { recursive: true });
   await cp(new URL('app/', root), dist, { recursive: true });
 }
-for (const name of ['capture.js', 'encode.js', 'mp3-worker.js', 'wav.js', 'karaoke.html', 'karaoke.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']) {
+for (const name of ['capture.js', 'encode.js', 'mp3-worker.js', 'wav.js', 'pitch-worker.js', 'pitch-dsp.js',
+  'karaoke.html', 'karaoke.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']) {
   await cp(new URL('app/' + name, root), new URL(name, dist));
 }
 let hasMp3 = false;
