@@ -33,7 +33,7 @@
       </div>
       <p id="status" role="status" aria-live="polite">Apertura dello studio…</p>
       <section class="panel arrangement">
-        <div class="panel-head"><h2>Tracce</h2><button id="import">＋ Importa audio</button></div>
+        <div class="panel-head"><h2>Tracce</h2><div class="arrangement-actions"><a href="#mixer">Vai al Mixer</a><button id="import">＋ Importa audio</button></div></div>
         <input id="audio" type="file" multiple accept="audio/*,.wav,.mp3,.m4a,.flac,.ogg,.opus" hidden>
         <div class="transport">
           <button id="play" class="primary">▶ Riproduci</button><button id="stop">■ Ferma</button>
@@ -48,6 +48,52 @@
         </div>
         <div class="seek"><label for="seek">Posizione</label><input id="seek" type="range" min="0" max="0" step="0.01" value="0"></div>
         <div id="tracks"></div>
+      </section>
+      <section id="mixer" class="panel mixer" aria-labelledby="mixer-title">
+        <div class="panel-head"><h2 id="mixer-title">Mixer</h2><span id="mix-mode">Manuale</span></div>
+        <div class="mix-quick">
+          <label for="mix-style">Stile <select id="mix-style">
+            <option value="natural">Naturale</option><option value="focus">Voce in primo piano</option><option value="room">Voce con ambiente</option>
+          </select></label>
+          <button id="mix-auto" class="primary" type="button">Mixa automaticamente</button>
+          <button id="mix-before" type="button" aria-pressed="false">Prima / Dopo</button>
+        </div>
+        <div class="mix-levels">
+          <label>Voce <meter id="mix-level-voice" min="0" max="1" value="0"></meter></label>
+          <label>Base <meter id="mix-level-base" min="0" max="1" value="0"></meter></label>
+          <label>Uscita <meter id="mix-level-master" min="0" max="1" value="0" high="0.92"></meter></label>
+        </div>
+        <details id="mix-monitor" class="mix-monitor"><summary>Prova gli effetti al microfono</summary>
+          <p>Usa le cuffie. Canta e regola gli effetti in Avanzate mentre ascolti. La prova non salva audio.</p>
+          <div class="mix-monitor-controls">
+            <button id="mix-monitor-toggle" type="button">Avvia ascolto</button>
+            <label>Volume cuffie <input id="mix-monitor-volume" type="range" min="0" max="100" value="30"></label>
+          </div>
+        </details>
+        <label class="mix-balance">Bilanciamento <output id="mix-balance-label">Bilanciato</output>
+          <input type="range" data-mix="balance" min="-100" max="100" value="0" aria-describedby="mix-balance-label">
+        </label>
+        <p id="mix-comparison" hidden>Stai ascoltando il mix manuale. L’esportazione usa il mix con gli effetti.</p>
+        <div class="mix-presets">
+          <label for="mix-saved">Configurazioni salvate <select id="mix-saved"><option value="">Scegli una configurazione</option></select></label>
+          <button id="mix-save" type="button">Salva configurazione</button>
+          <form id="mix-save-form" hidden>
+            <label for="mix-name">Nome <input id="mix-name" required maxlength="60" autocomplete="off" placeholder="Es. La mia voce"></label>
+            <button type="submit">Salva</button><button id="mix-cancel" type="button">Annulla</button>
+          </form>
+        </div>
+        <details class="mix-advanced"><summary>Avanzate</summary>
+          <div class="track-settings">
+            <label>Base più bassa mentre canti (dB) <input data-mix="duck" type="range" min="0" max="8" step="0.5"><output></output></label>
+            <label>Chiarezza (dB) <input data-mix="clarity" type="range" min="0" max="4" step="0.5"><output></output></label>
+            <label>Voce più uniforme (%) <input data-mix="compression" type="range" min="0" max="100" step="5"><output></output></label>
+            <label>Riverbero voce (%) <input data-mix="space" type="range" min="0" max="30" step="1"><output></output></label>
+            <label>Eco voce (%) <input data-mix="echo" type="range" min="0" max="30" step="1"><output></output></label>
+            <label>Riduci le «s» (%) <input data-mix="deEss" type="range" min="0" max="100" step="5"><output></output></label>
+            <label>Attenua il rumore nelle pause (%) <input data-mix="clean" type="range" min="0" max="100" step="5"><output></output></label>
+            <label>Volume finale (dB) <input data-mix="master" type="range" min="-12" max="3" step="0.5"><output></output></label>
+          </div>
+        </details>
       </section>
       <section class="panel karaoke">
         <details><summary>Karaoke YouTube</summary>

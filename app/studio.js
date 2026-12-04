@@ -5,6 +5,9 @@ import { beginCapture, listMicrophones, testMicrophone } from './record.js';
 import { processPitch } from './pitch-client.js';
 import { backup, restore } from './zip.js';
 import { videoId } from './karaoke-id.js';
+import { setupMixer } from './mix-ui.js';
+import { cleanMix } from './mix.js';
+import { beginVoiceMonitor } from './voice-monitor.js';
 
 const $ = id => document.getElementById(id);
 const buffers = new Map();
@@ -15,7 +18,9 @@ let projects = [], current, context, position = 0, playback, recording, busy = t
 let player, karaokeTime = 0, karaokePlaying = false, pendingUpdate;
 let writes = Promise.resolve();
 let unsaved = false;
-let countdown;
+let countdown, monitoring;
+const mixer = setupMixer({project:() => current,run,save:() => persist(),refresh:refreshMix,status,
+  monitoring:() => !!monitoring,preview:updateMonitoring});
 
 function status(message, error = false) {
   $('status').textContent = message;
@@ -37,14 +42,16 @@ function actions() {
   const locked = !current || busy || !!recording;
   for (const id of ['new','backup','restore','remove','import','play','export','title','seek','update']) $(id).disabled = locked;
   for (const id of ['microphone','microphone-test','count-in']) $(id).disabled = locked;
+  for (const id of ['play','export','import','microphone','microphone-test','count-in']) $(id).disabled ||= !!monitoring;
   $('new').disabled = $('restore').disabled = busy || !!recording;
-  $('stop').disabled = !playback && !recording && !countdown && position === 0;
+  $('stop').disabled = !playback && !recording && !countdown && !monitoring && position === 0;
   $('play').disabled ||= !current?.tracks.length;
   $('export').disabled ||= !current?.tracks.length;
-  $('record').disabled = busy || !current;
+  $('record').disabled = busy || !current || !!monitoring;
   $('record').textContent = recording ? '■ Termina registrazione' : '● Registra voce';
   for (const button of $('projects').querySelectorAll('button')) button.disabled = busy || !!recording;
   $('tracks').inert = busy || !!recording;
+  mixer.sync(locked);
 }
 function persist(project = current) {
   project.updated = Date.now();
@@ -68,6 +75,19 @@ async function run(operation, options = {}) {
   finally { busy = false; actions(); }
 }
 function getContext() { return context ||= new AudioContext(); }
+function updateMonitoring(config = cleanMix(current?.mix), before = mixer.before()) {
+  monitoring?.update(config,before,$('mix-monitor-volume').valueAsNumber);
+}
+function stopMonitoring(message) {
+  if (!monitoring) return;
+  monitoring.close();
+  monitoring = undefined;
+  mixer.setMeters();
+  mixer.resetComparison();
+  mixer.tick(false);
+  actions();
+  if (message) status(message);
+}
 function showMicrophones(devices) {
   const select = $('microphone');
   const selected = select.value;
@@ -140,6 +160,7 @@ function endPlayback(reset = false) {
     position = getPosition();
     playback.dispose();
     playback = undefined;
+    mixer.setMeters();
   }
   if (reset) position = 0;
   tick();
@@ -150,23 +171,26 @@ function getPosition() {
   return playback.from + elapsed;
 }
 function startAt(from) {
-  const end = duration(current.tracks,buffers);
+  const end = duration(current.tracks,buffers,current.mix);
   if (!end || from >= end) return;
-  const when = context.currentTime + 0.025;
-  playback = { when, from, dispose:schedule(context,current.tracks,mixBuffers(),from,when) };
+  const scheduled = schedule(context,current.tracks,mixBuffers(),from,context.currentTime,false,
+    {mix:current.mix,before:mixer.before(),meters:mixer.setMeters});
+  playback = { from,...scheduled };
 }
 function tick() {
   if (!current) return;
-  const end = duration(current.tracks,buffers);
+  const end = duration(current.tracks,buffers,current.mix);
   const positionNow = getPosition();
   if (playback && positionNow >= end) {
     const active = playback;
     playback = undefined;
     position = recording ? end : 0;
     active.dispose();
+    mixer.setMeters();
     actions();
   }
   const time = recording ? recording.at + Math.max(0, context.currentTime - recording.started) : getPosition();
+  mixer.tick(!!playback || !!monitoring);
   $('clock').textContent = clock(time);
   $('seek').max = end;
   $('seek').value = Math.min(end,time);
@@ -188,7 +212,7 @@ function wave(track, canvas) {
   painter.fillRect(0,height/2,width,1);
   const buffer = buffers.get(track.id);
   if (!buffer) return;
-  const end = duration(current.tracks,buffers);
+  const end = duration(current.tracks,buffers,current.mix);
   if (!end) return;
   const amplitudes = waveforms.get(track.id);
   const {input, length, at} = clip(track,buffer.duration);
@@ -314,8 +338,10 @@ function showEmpty() {
   $('tracks').append(empty);
 }
 async function openProject(project) {
+  stopMonitoring();
   endPlayback(true);
   current = project;
+  mixer.reset();
   $('title').value = current.name;
   buffers.clear(); pitched.clear(); waveforms.clear(); rows.clear();
   $('tracks').replaceChildren();
@@ -412,11 +438,12 @@ $('play').onclick = () => run(async () => {
   await ctx.resume();
   await prepareMixPitch();
   endPlayback();
-  if (position >= duration(current.tracks,buffers)) position = 0;
+  if (position >= duration(current.tracks,buffers,current.mix)) position = 0;
   startAt(position);
 });
 $('stop').onclick = () => {
-  if (countdown) countdown.abort();
+  if (monitoring) stopMonitoring('Ascolto del microfono terminato.');
+  else if (countdown) countdown.abort();
   else if (recording) void finishRecording();
   else { endPlayback(true); actions(); }
 };
@@ -483,11 +510,38 @@ $('microphone-test').onclick = () => run(async () => {
 });
 void refreshMicrophones();
 navigator.mediaDevices?.addEventListener('devicechange',refreshMicrophones);
+$('mix-monitor-toggle').onclick = () => {
+  if (monitoring) { stopMonitoring('Ascolto del microfono terminato.'); return; }
+  void run(async () => {
+    const ctx = getContext();
+    await ctx.resume();
+    endPlayback();
+    if (player && karaokePlaying) player.contentWindow.postMessage('PAUSE','*');
+    status('In attesa del microfono…');
+    const monitor = await beginVoiceMonitor(ctx,$('microphone').value,() => stopMonitoring('Microfono scollegato.'));
+    if (document.hidden) { monitor.close(); status('Prova del microfono interrotta.'); return; }
+    monitoring = monitor;
+    mixer.resetComparison();
+    mixer.setMeters(monitor.meters);
+    updateMonitoring();
+    document.querySelector('.mix-advanced').open = true;
+    status('Prova in cuffia attiva. Regola gli effetti in Avanzate.');
+    void refreshMicrophones();
+  });
+};
+$('mix-monitor-volume').oninput = () => updateMonitoring();
+$('mix-monitor').ontoggle = () => {
+  if (!$('mix-monitor').open) stopMonitoring('Ascolto del microfono terminato.');
+};
+document.addEventListener('visibilitychange',() => {
+  if (document.hidden) stopMonitoring('Prova del microfono interrotta.');
+});
+window.addEventListener('pagehide',() => stopMonitoring());
 $('export').onclick = () => run(async () => {
   const format = $('format').value;
   status('Rendering e codifica in corso…');
   await prepareMixPitch();
-  const buffer = await renderMix(current.tracks,mixBuffers(),$('scope').value === 'voice');
+  const buffer = await renderMix(current.tracks,mixBuffers(),$('scope').value === 'voice',current.mix);
   const channels = Array.from({length:buffer.numberOfChannels},(_,index) => buffer.getChannelData(index).slice());
   const worker = format === 'mp3' ? new Worker('./mp3-worker.js') : new Worker('./encode.js',{type:'module'});
   try {
@@ -566,6 +620,7 @@ async function pwa() {
     await openProject(projects[0]);
   } catch (error) { report(error); }
   finally { busy = false; actions(); }
+  void mixer.loadPresets().catch(report);
   void pwa();
   try {
     const response = await fetch('./capabilities.json');

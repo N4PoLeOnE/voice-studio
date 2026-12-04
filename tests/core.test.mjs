@@ -37,6 +37,7 @@ test('ZIP: ripristina audio e mixer con nuovi identificatori', async () => {
   const track = makeTrack('Tono','voice',wav([Float32Array.of(.1)],44100),.15);
   track.gain = 1.4;
   Object.assign(track,{tuneAmount:65,tuneRoot:9,tuneScale:'minor'});
+  project.mix = { enabled:true,style:'focus',balance:25 };
   project.tracks.push(track);
   const zip = await backup(project);
   const parsed = await restore(zip);
@@ -46,6 +47,9 @@ test('ZIP: ripristina audio e mixer con nuovi identificatori', async () => {
   assert.equal(parsed.tracks[0].offset,.15);
   assert.equal(parsed.tracks[0].gain,1.4);
   assert.deepEqual([parsed.tracks[0].tuneAmount,parsed.tracks[0].tuneRoot,parsed.tracks[0].tuneScale],[65,9,'minor']);
+  assert.equal(parsed.mix.enabled,true);
+  assert.equal(parsed.mix.style,'focus');
+  assert.equal(parsed.mix.balance,25);
   assert.deepEqual(await parsed.tracks[0].audio.arrayBuffer(),await track.audio.arrayBuffer());
 });
 test('ZIP: rifiuta input troncato e checksum errato', async () => {

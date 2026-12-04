@@ -1,13 +1,13 @@
 import { wav } from './wav.js';
 const modules = new WeakMap();
-function openMicrophone(deviceId) {
+export function openMicrophone(deviceId) {
   if (!navigator.mediaDevices?.getUserMedia) throw Error('Microfono disponibile solo su HTTPS o localhost.');
   return navigator.mediaDevices.getUserMedia({
     audio:{ channelCount:1, echoCancellation:false, noiseSuppression:false, autoGainControl:false,
       ...(deviceId ? {deviceId:{exact:deviceId}} : {}) },
   });
 }
-const stopMicrophone = stream => stream.getTracks().forEach(track => track.stop());
+export const stopMicrophone = stream => stream.getTracks().forEach(track => track.stop());
 export async function listMicrophones() {
   const devices = navigator.mediaDevices;
   if (!devices?.enumerateDevices) return [];

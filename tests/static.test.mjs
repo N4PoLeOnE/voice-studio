@@ -8,6 +8,10 @@ const source = name => readFile(new URL(name,dist),'utf8');
 test('dist: risorse relative, manifest e build esclusivamente statica',async () => {
   const html = await source('index.html');
   for (const [,asset] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+    if (asset.startsWith('#')) {
+      assert.ok(html.includes('id="' + asset.slice(1) + '"'));
+      continue;
+    }
     assert.ok(asset.startsWith('./'),asset);
     if (asset !== './') await readFile(new URL(asset,dist));
   }

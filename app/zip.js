@@ -1,4 +1,5 @@
 import { cleanTrack, makeProject } from './model.js';
+import { cleanMix } from './mix.js';
 const utf8 = new TextEncoder();
 const decode = new TextDecoder('utf-8', { fatal: true });
 const header = length => new DataView(new ArrayBuffer(length));
@@ -85,7 +86,7 @@ export function backup(project) {
     entries.push([path, audio]);
     return {...track, path, mime: audio.type};
   });
-  entries.unshift(['project.json', new Blob([JSON.stringify({ version:1, name:project.name, tracks })])]);
+  entries.unshift(['project.json', new Blob([JSON.stringify({ version:1, name:project.name, mix:project.mix, tracks })])]);
   return makeZip(entries);
 }
 export async function restore(file) {
@@ -96,6 +97,7 @@ export async function restore(file) {
   if (raw?.version !== 1 || typeof raw.name !== 'string' || !Array.isArray(raw.tracks) ||
       raw.tracks.length !== entries.size - 1) throw Error('Backup Voice Studio non valido.');
   const project = makeProject(raw.name.slice(0,100) || 'Progetto importato');
+  if (raw.mix) project.mix = cleanMix(raw.mix);
   project.tracks = raw.tracks.map((track,index) => {
     const path = 'audio/' + index + '.bin';
     const audio = entries.get(path);

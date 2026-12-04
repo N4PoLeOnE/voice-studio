@@ -2,8 +2,12 @@ const dbName = 'voice-studio:' + new URL('./', import.meta.url).pathname.replace
 let opening;
 function open() {
   opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(dbName, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('projects', { keyPath: 'id' });
+    const request = indexedDB.open(dbName, 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects',{keyPath:'id'});
+      db.createObjectStore('mix-presets',{keyPath:'id'});
+    };
     request.onsuccess = () => {
       request.result.onversionchange = () => { request.result.close(); opening = undefined; };
       resolve(request.result);
@@ -12,11 +16,11 @@ function open() {
   });
   return opening;
 }
-async function transact(mode, operation) {
+async function transact(mode, operation, collection = 'projects') {
   const db = await open();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction('projects', mode);
-    const request = operation(transaction.objectStore('projects'));
+    const transaction = db.transaction(collection, mode);
+    const request = operation(transaction.objectStore(collection));
     transaction.oncomplete = () => resolve(request.result);
     transaction.onabort = () => reject(transaction.error || request.error || Error('Scrittura interrotta.'));
   });
@@ -24,3 +28,5 @@ async function transact(mode, operation) {
 export const listProjects = () => transact('readonly', store => store.getAll());
 export const saveProject = project => transact('readwrite', store => store.put(project));
 export const deleteProject = id => transact('readwrite', store => store.delete(id));
+export const listMixPresets = () => transact('readonly',store => store.getAll(),'mix-presets');
+export const saveMixPreset = preset => transact('readwrite',store => store.put(preset),'mix-presets');
