@@ -28,6 +28,15 @@ test('dist: risorse relative, manifest e build esclusivamente statica',async () 
   assert.ok(names.includes('.nojekyll'));
   assert.ok(!names.some(name => /\.(php|py|mp3|wav|env)$/i.test(name)));
 });
+test('i controlli del Mixer hanno i riferimenti attesi nella pagina distribuita',async () => {
+  const html = await source('index.html');
+  const mixer = await readFile(new URL('../app/mix-ui.js',import.meta.url),'utf8');
+  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(([,id]) => id));
+  for (const [,id] of mixer.matchAll(/\$\('([^']+)'\)/g)) {
+    assert.ok(ids.has(id),'Controllo Mixer mancante: '+id);
+  }
+});
+
 test('Service Worker: usa lo scope della sottocartella, ignora traffico esterno e aggiorna su richiesta', async () => {
   const table = new Map(), written = new Map(), erased = [];
   const scope = 'https://example.github.io/voice-studio/';
