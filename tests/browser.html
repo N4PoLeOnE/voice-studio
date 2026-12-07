@@ -184,6 +184,51 @@ try {
   assert(doc().querySelector('[data-field=transpose]').value === '-12','trasposizione ripristinata');
   assert(doc().querySelectorAll('article.track')[1].querySelector('[data-field=tuneAmount]').value === '60','intonazione ripristinata');
   pass('Backup ZIP, ripristino come copia e conservazione dei parametri');
+  const music = document.createElement('iframe');
+  music.src = '/voice-studio/musicogramma.html';
+  document.body.append(music);
+  const m = id => music.contentDocument?.getElementById(id);
+  await wait(() => m('tile-picker')?.children.length === 7,'tessere del musicogramma');
+  const sampleRate = 44100;
+  const samples = Float32Array.from({length:Math.round(sampleRate * 5.5)},(_,i) => .18 * Math.sin(i*2*Math.PI*330/sampleRate));
+  const capabilities = await fetch('/voice-studio/capabilities.json').then(response => response.json());
+  const encoder = new Worker('/voice-studio/'+(capabilities.mp3 ? 'mp3-worker.js' : 'encode.js'),
+    capabilities.mp3 ? {} : {type:'module'});
+  let encodedSong;
+  try {
+    encodedSong = await new Promise((resolve,reject) => {
+      encoder.onmessage = ({data}) => data.blob ? resolve(data.blob) : reject(Error(data.error));
+      encoder.onerror = reject;
+      encoder.postMessage({channels:[samples],sampleRate},[samples.buffer]);
+    });
+  } finally { encoder.terminate(); }
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([encodedSong],'Canzone sintetica.mp3',{type:encodedSong.type}));
+  m('song-file').files = transfer.files;
+  m('song-file').dispatchEvent(new Event('change'));
+  await wait(() => m('music-slots').children.length === 2,'sequenza da cinque secondi');
+  const tiles = [...m('tile-picker').querySelectorAll('button')];
+  tiles.find(button => button.textContent === 'Battito di mani').click();
+  tiles.find(button => button.textContent === 'Maracas').click();
+  assert(m('music-slots').children[0].textContent.includes('Battito di mani, Maracas'),'più tessere nello stesso blocco');
+  m('music-slots').children[1].click();
+  tiles.find(button => button.textContent === 'Triangolo').click();
+  assert(m('song').currentTime >= 4.9,'anteprima sincronizzata al secondo blocco');
+  pass('Musicogramma: caricamento, blocchi da cinque secondi, combinazione e anteprima');
+  const nextDownload = downloads.length;
+  music.contentWindow.HTMLAnchorElement.prototype.click = function() {
+    downloads.push({href:this.href,name:this.download});
+  };
+  m('export-music').click();
+  const movie = await wait(() => downloads[nextDownload] || m('music-status').classList.contains('error'),'esportazione del video',16000);
+  if (movie === true) {
+    assert(m('music-status').textContent.includes('codifica MP4 non è disponibile'),'errore inatteso: '+m('music-status').textContent);
+    pass('Musicogramma: messaggio esplicito quando Chromium non offre la codifica MP4');
+  } else {
+    const bytes = await fetch(movie.href).then(response => response.blob());
+    assert(movie.name.endsWith('.mp4') && await bytes.slice(4,8).text() === 'ftyp','contenitore MP4');
+    pass('Musicogramma: esportazione MP4');
+  }
   await wait(() => win().navigator.serviceWorker.controller,'attivazione Service Worker');
   const registration = await win().navigator.serviceWorker.ready;
   assert(new URL(registration.scope).pathname === '/voice-studio/','scope della sottocartella');

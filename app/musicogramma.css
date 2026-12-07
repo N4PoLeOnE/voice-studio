@@ -1,0 +1,29 @@
+.tool-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tool-nav a{text-decoration:none;padding:.38rem .55rem;border-radius:7px;color:var(--muted)}
+.tool-nav a:hover,.tool-nav a[aria-current=page]{background:#302842;color:var(--text)}
+.music-main{display:block;width:min(1160px,calc(100% - 32px))}
+.music-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
+.music-heading h1{font-size:clamp(1.7rem,5vw,2.4rem);line-height:1.15;margin:0}
+.music-columns{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:14px;align-items:start}
+.music-preview,.music-instruments{display:grid;gap:10px}
+.music-preview>label{display:grid;gap:4px}
+.music-preview canvas{width:100%;height:auto;display:block;border-radius:8px;background:#171625}
+.music-preview audio{width:100%}
+.music-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.music-tiles button{display:grid;place-items:center;gap:2px;white-space:normal;overflow-wrap:anywhere;padding:.35rem .2rem;line-height:1.2;font-size:.81rem}
+.music-tiles canvas{display:block;width:min(100%,48px);height:auto}
+.music-instruments #clear-slot{justify-self:start}
+.music-sequence{margin-top:14px}
+.music-sequence .panel-head span{font-size:.82rem;color:var(--muted)}
+.music-slots{display:flex;gap:8px;overflow-x:auto;padding:6px 3px 8px;scroll-padding-inline:6px}
+.music-slots:empty{display:none}
+.music-slot{min-width:132px;text-align:left;display:grid;gap:4px;align-content:start}
+.music-slot small{font-size:.75rem;color:var(--muted)}
+.music-slot span{font-size:.83rem;color:#c9bbff}
+.music-slot.is-playing{box-shadow:inset 0 -3px var(--green)}
+.music-progress{margin-top:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.music-progress progress{flex:1;min-width:80px;accent-color:var(--accent)}
+#music-status{margin:10px 0;min-height:1.4em}
+#music-status.error{color:var(--red)}
+@media(max-width:720px){.music-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:430px){.music-main{width:calc(100% - 20px)}.music-heading{align-items:start}.tool-nav a{font-size:.78rem;padding:.3rem}.music-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}

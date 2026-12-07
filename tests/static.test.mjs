@@ -24,6 +24,15 @@ test('dist: risorse relative, manifest e build esclusivamente statica',async () 
   }
   assert.ok(html.includes("connect-src 'self'"));
   assert.ok(!/<iframe\b/i.test(html));
+  const music = await source('musicogramma.html');
+  assert.ok(music.includes('id="music-canvas"'));
+  assert.ok(music.includes('id="export-music"'));
+  assert.ok(music.includes('media-src blob:'));
+  const musicScript = await readFile(new URL('../app/musicogramma.js',import.meta.url),'utf8');
+  const musicIds = new Set([...music.matchAll(/\bid="([^"]+)"/g)].map(([,id]) => id));
+  for (const [,id] of musicScript.matchAll(/\$\('([^']+)'\)/g)) {
+    assert.ok(musicIds.has(id),'Controllo Musicogramma mancante: '+id);
+  }
   const names = await readdir(dist);
   assert.ok(names.includes('.nojekyll'));
   assert.ok(!names.some(name => /\.(php|py|mp3|wav|env)$/i.test(name)));
@@ -63,6 +72,7 @@ test('Service Worker: usa lo scope della sottocartella, ignora traffico esterno 
   const [files] = written.values();
   assert.ok(files.every(url => url.startsWith(scope)));
   assert.ok(files.includes(scope+'capture.js'));
+  assert.ok(files.includes(scope+'musicogramma.html'));
   assert.ok(files.includes(scope+'encode.js'));
   assert.ok(files.includes(scope+'pitch-worker.js'));
   assert.ok(files.includes(scope+'pitch-dsp.js'));
