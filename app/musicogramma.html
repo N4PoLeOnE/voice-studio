@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#121319">
+  <meta name="theme-color" content="#f7f5fb">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src blob:; worker-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Musicogramma · Voice Studio</title>
   <link rel="icon" href="./icon.svg">
@@ -12,41 +12,74 @@
   <link rel="stylesheet" href="./musicogramma.css">
   <script type="module" src="./musicogramma.js"></script>
 </head>
-<body>
+<body class="music-page">
   <header class="top">
     <a class="brand" href="./"><img src="./icon.svg" alt="" width="34" height="34"> Voice Studio</a>
     <nav class="tool-nav" aria-label="Strumenti"><a href="./">Studio audio</a><a href="./musicogramma.html" aria-current="page">Musicogramma</a></nav>
   </header>
   <main class="music-main">
     <div class="music-heading">
-      <div><h1>Musicogramma</h1><p>Assegna i gesti e gli strumenti ai blocchi della canzone.</p></div>
+      <div><h1>Musicogramma</h1><p>Crea un ritmo una volta sola e riusalo lungo la canzone.</p></div>
       <button id="export-music" class="primary" type="button" disabled>Esporta MP4</button>
     </div>
     <div class="music-columns">
+      <div class="music-editor">
+        <section class="panel music-audio" aria-labelledby="song-title">
+          <div class="panel-head"><h2 id="song-title">Canzone</h2><button id="pick-song" type="button">Carica MP3</button></div>
+          <input id="song-file" type="file" accept=".mp3,audio/mpeg" hidden>
+          <label>Titolo del video <input id="music-title" maxlength="60" placeholder="Il nostro musicogramma"></label>
+          <audio id="song" controls preload="metadata" hidden></audio>
+          <div class="music-actions">
+            <button id="tap-tempo" type="button" disabled>Batti il tempo</button>
+            <span id="tempo-label">48 battiti/min</span>
+          </div>
+          <p id="tap-hint">Con la canzone in ascolto, premi quattro volte seguendo il battito.</p>
+          <details class="music-adjust">
+            <summary>Regola la sincronizzazione</summary>
+            <div class="music-actions">
+              <label>Tempo (BPM) <input id="music-tempo" type="number" min="30" max="240" value="48"></label>
+              <label>Primo battito (s) <input id="music-start" type="number" min="0" step="0.1" value="0" disabled></label>
+              <button id="set-music-start" type="button" disabled>Primo battito qui</button>
+            </div>
+          </details>
+        </section>
+        <section class="panel music-rhythms" aria-labelledby="rhythms-title">
+          <div class="panel-head"><h2 id="rhythms-title">Ritmi salvati</h2><button id="new-rhythm" type="button">＋ Nuovo ritmo</button></div>
+          <div id="rhythm-library" class="rhythm-library"></div>
+        </section>
+        <section class="panel music-sequence" aria-labelledby="sequence-title">
+          <div class="panel-head"><h2 id="sequence-title">Sequenza della canzone</h2><button id="insert-listen" type="button" disabled>Inserisci ascolto</button></div>
+          <div id="music-segments" class="music-segments" aria-label="Sezioni della canzone"></div>
+          <p id="empty-sequence">Carica la canzone, poi premi “Usa da qui” su un ritmo.</p>
+          <details class="music-adjust" id="music-refine">
+            <summary>Rifinisci i cambi</summary>
+            <div id="music-changes"></div>
+            <div class="music-actions music-custom">
+              <button id="custom-bar" type="button" disabled>Personalizza questa quartina</button>
+              <button id="clear-bar" type="button" hidden>Ripristina quartina</button>
+            </div>
+          </details>
+        </section>
+      </div>
       <section class="panel music-preview" aria-labelledby="preview-title">
-        <div class="panel-head"><h2 id="preview-title">Anteprima</h2><button id="pick-song" type="button">Carica MP3</button></div>
-        <input id="song-file" type="file" accept=".mp3,audio/mpeg" hidden>
-        <canvas id="music-canvas" width="1280" height="720" role="img" aria-label="Anteprima delle tessere del musicogramma"></canvas>
-        <label>Titolo del video <input id="music-title" maxlength="60" placeholder="Il nostro musicogramma"></label>
-        <audio id="song" controls preload="metadata" hidden></audio>
-      </section>
-      <section class="panel music-instruments" aria-labelledby="tiles-title">
-        <h2 id="tiles-title">Tessere</h2>
-        <p id="slot-label">Carica un MP3 per iniziare.</p>
-        <div id="tile-picker" class="music-tiles"></div>
-        <button id="clear-slot" class="subtle" type="button" disabled>Svuota blocco</button>
+        <div class="panel-head"><h2 id="preview-title">Vista sulla LIM</h2><button id="music-fullscreen" type="button" disabled>Prova sulla LIM</button></div>
+        <canvas id="music-canvas" width="1280" height="720" role="img" aria-label="Strumenti e quattro battiti del musicogramma"></canvas>
       </section>
     </div>
-    <section class="panel music-sequence" aria-labelledby="sequence-title">
-      <div class="panel-head"><h2 id="sequence-title">Sequenza</h2><span>5 secondi per blocco</span></div>
-      <div id="music-slots" class="music-slots"></div>
-      <p id="empty-sequence">I blocchi compariranno in base alla durata della canzone.</p>
-    </section>
     <div id="music-export-progress" class="music-progress" hidden>
       <label for="music-progress-bar">Esportazione MP4</label><progress id="music-progress-bar" max="1" value="0"></progress>
       <button id="cancel-music" type="button">Annulla</button>
     </div>
     <p id="music-status" role="status" aria-live="polite"></p>
   </main>
+  <dialog id="rhythm-editor">
+    <form id="rhythm-form">
+      <h2 id="rhythm-editor-title">Nuovo ritmo</h2>
+      <label>Nome <input id="rhythm-name" maxlength="40" required></label>
+      <fieldset><legend>Strumenti</legend><div id="tile-picker" class="music-tiles"></div></fieldset>
+      <fieldset><legend>Quattro battiti</legend><div id="beat-picker" class="beat-picker"></div><p>Premi una casella per passare da pausa a uno o due colpi.</p></fieldset>
+      <div class="music-actions"><button class="primary" type="submit">Salva</button><button id="cancel-rhythm" type="button">Annulla</button></div>
+    </form>
+  </dialog>
 </body>
 </html>
